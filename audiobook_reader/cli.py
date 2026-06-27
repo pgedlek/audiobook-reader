@@ -59,6 +59,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="speech rate: >1.0 slower, <1.0 faster (default: voice default)",
     )
+    audio.add_argument(
+        "--sentence-pause",
+        type=float,
+        default=0.3,
+        help="seconds of silence between sentences (default: 0.3, 0 to disable)",
+    )
+    audio.add_argument(
+        "--paragraph-pause",
+        type=float,
+        default=0.8,
+        help="seconds of silence between paragraphs (default: 0.8)",
+    )
 
     parser.add_argument(
         "--min-chars",
@@ -115,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         tts,
         bitrate=args.bitrate,
         min_chars=args.min_chars,
+        sentence_pause=args.sentence_pause,
+        paragraph_pause=args.paragraph_pause,
     ):
         count += 1
         print(f"  [{result.index}/{result.total}] {result.path.name}")

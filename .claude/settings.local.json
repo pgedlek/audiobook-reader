@@ -7,7 +7,8 @@
       "WebFetch(domain:rhasspy.github.io)",
       "WebFetch(domain:huggingface.co)",
       "Bash(wsl -d ubuntu -- bash -lc ' *)",
-      "Bash(wsl -d *)"
+      "Bash(wsl -d *)",
+      "Bash(cp \"/mnt/c/Users/pawel/AppData/Local/Temp/claude/--wsl-localhost-ubuntu-home-pgedlek-audiobook-reader/d4226557-7b69-4ce9-89a0-cc30633777b8/scratchpad/dur.py\" *)"
     ]
   }
 }

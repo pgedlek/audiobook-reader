@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -12,12 +13,21 @@ from piper.download_voices import download_voice
 
 DEFAULT_VOICE = "pl_PL-bass-high"
 
+# Split a chapter into paragraphs on blank lines (kept by the EPUB parser).
+_PARAGRAPH_SPLIT = re.compile(r"\n\s*\n")
+
 
 @dataclass
 class PcmChunk:
     pcm: bytes          # raw signed 16-bit little-endian PCM samples
     sample_rate: int
     channels: int
+
+
+def _silence(seconds: float, sample_rate: int, channels: int) -> PcmChunk:
+    """A chunk of digital silence (zeroed 16-bit PCM) of the given length."""
+    n_samples = int(seconds * sample_rate) * channels
+    return PcmChunk(pcm=b"\x00\x00" * n_samples, sample_rate=sample_rate, channels=channels)
 
 
 def ensure_voice(voice: str, voices_dir: Path) -> Path:
@@ -47,9 +57,41 @@ class PiperTTS:
         )
 
     def synthesize(self, text: str) -> Iterator[PcmChunk]:
+        """Yield one PCM chunk per sentence (Piper splits sentences itself)."""
         for chunk in self.voice.synthesize(text, self._syn_config):
             yield PcmChunk(
                 pcm=chunk.audio_int16_bytes,
                 sample_rate=chunk.sample_rate,
                 channels=chunk.sample_channels,
             )
+
+    def synthesize_with_pauses(
+        self,
+        text: str,
+        sentence_pause: float = 0.0,
+        paragraph_pause: float = 0.0,
+    ) -> Iterator[PcmChunk]:
+        """Synthesize ``text``, inserting silence between sentences and paragraphs.
+
+        Piper renders one chunk per sentence with no gap between them, so the
+        narrator otherwise sounds like it reads everything in a single breath.
+        We add a short pause between sentences and a longer one between
+        paragraphs. No pause is added before the first sentence or after the
+        last, so chapters don't start or end with dead air.
+        """
+        paragraphs = [p for p in _PARAGRAPH_SPLIT.split(text) if p.strip()]
+        sample_rate: int | None = None
+        channels = 1
+
+        for p_index, paragraph in enumerate(paragraphs):
+            # Pause between paragraphs (needs format from an earlier chunk).
+            if p_index > 0 and paragraph_pause > 0 and sample_rate is not None:
+                yield _silence(paragraph_pause, sample_rate, channels)
+
+            # Collapse intra-paragraph newlines so Piper reads it as flowing prose.
+            flat = " ".join(paragraph.split())
+            for s_index, chunk in enumerate(self.synthesize(flat)):
+                sample_rate, channels = chunk.sample_rate, chunk.channels
+                if s_index > 0 and sentence_pause > 0:
+                    yield _silence(sentence_pause, sample_rate, channels)
+                yield chunk

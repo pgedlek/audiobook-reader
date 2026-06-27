@@ -35,6 +35,8 @@ def build_audiobook(
     *,
     bitrate: int = 64,
     min_chars: int = 200,
+    sentence_pause: float = 0.3,
+    paragraph_pause: float = 0.8,
     on_progress: Callable[[ChapterResult], None] | None = None,
 ) -> Iterator[ChapterResult]:
     """Generate one MP3 per chapter, yielding a result after each is written."""
@@ -47,7 +49,12 @@ def build_audiobook(
         filename = f"{chapter.index:02d} - {_safe_filename(chapter.title)}.mp3"
         out_path = out_dir / filename
 
-        encode_pcm_to_mp3(tts.synthesize(chapter.text), out_path, bitrate=bitrate)
+        chunks = tts.synthesize_with_pauses(
+            chapter.text,
+            sentence_pause=sentence_pause,
+            paragraph_pause=paragraph_pause,
+        )
+        encode_pcm_to_mp3(chunks, out_path, bitrate=bitrate)
         tag_mp3(
             out_path,
             title=chapter.title,
