@@ -48,6 +48,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_VOICES_DIR,
         help=f"where downloaded voices are cached (default: {DEFAULT_VOICES_DIR})",
     )
+    voice.add_argument(
+        "--cuda",
+        action="store_true",
+        help="run synthesis on an NVIDIA GPU (requires onnxruntime-gpu + CUDA)",
+    )
 
     audio = parser.add_argument_group("audio")
     audio.add_argument(
@@ -117,7 +122,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Loading voice '{args.voice}' (downloading if needed)...")
         model_path = ensure_voice(args.voice, args.voices_dir)
 
-    tts = PiperTTS(model_path, length_scale=args.length_scale)
+    tts = PiperTTS(model_path, length_scale=args.length_scale, use_cuda=args.cuda)
+    if args.cuda:
+        if tts.using_cuda:
+            print("GPU acceleration: CUDA enabled.")
+        else:
+            print(
+                "warning: --cuda requested but the CUDA provider could not be "
+                "loaded; falling back to CPU. Check that onnxruntime-gpu and the "
+                "matching CUDA/cuDNN libraries are installed.",
+                file=sys.stderr,
+            )
 
     print(f"Writing MP3 files to: {out_dir}")
     count = 0

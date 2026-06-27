@@ -48,8 +48,26 @@ class PiperTTS:
         config_path: str | Path | None = None,
         length_scale: float | None = None,
         speaker_id: int | None = None,
+        use_cuda: bool = False,
     ) -> None:
-        self.voice = PiperVoice.load(str(model_path), config_path)
+        # use_cuda runs inference on an NVIDIA GPU via onnxruntime-gpu's
+        # CUDAExecutionProvider. The CUDA/cuDNN libraries ship inside the
+        # nvidia-* pip packages, so we ask onnxruntime to preload them before
+        # building the session (otherwise it silently falls back to CPU).
+        if use_cuda:
+            import onnxruntime as ort
+
+            if hasattr(ort, "preload_dlls"):
+                ort.preload_dlls()
+            # Quiet ORT's per-session Memcpy / node-placement warnings (3=ERROR).
+            ort.set_default_logger_severity(3)
+
+        self.voice = PiperVoice.load(str(model_path), config_path, use_cuda=use_cuda)
+
+        # Record whether CUDA actually engaged so callers can warn on fallback.
+        session = getattr(self.voice, "session", None)
+        providers = session.get_providers() if session is not None else []
+        self.using_cuda = "CUDAExecutionProvider" in providers
         # length_scale > 1.0 slows speech down; < 1.0 speeds it up.
         self._syn_config = SynthesisConfig(
             length_scale=length_scale,
