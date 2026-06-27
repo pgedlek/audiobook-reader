@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Generated audio and downloaded voice models
+*.mp3
+*.wav
+*.onnx
+*.onnx.json
+voices/
+input/
+out/

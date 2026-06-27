@@ -1,0 +1,24 @@
+[project]
+name = "audiobook-reader"
+version = "0.1.0"
+description = "Convert EPUB ebooks into per-chapter MP3 audiobooks using offline Piper TTS (Polish)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "EbookLib>=0.18",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "piper-tts>=1.2",
+    "lameenc>=1.7",
+    "mutagen>=1.47",
+]
+
+[project.scripts]
+audiobook-reader = "audiobook_reader.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["audiobook_reader*"]

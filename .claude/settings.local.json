@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"\\\\\\\\\\\\\\\\wsl.localhost\\\\\\\\ubuntu\\\\\\\\home\\\\\\\\pgedlek\\\\\\\\audiobook-reader\" 2>/dev/null || echo \"EMPTY_OR_MISSING\")",
+      "Bash(pip --version)",
+      "Bash(wsl -d ubuntu -- bash -lc \"python3 --version; pip3 --version; which ffmpeg\")",
+      "WebFetch(domain:rhasspy.github.io)",
+      "WebFetch(domain:huggingface.co)",
+      "Bash(wsl -d ubuntu -- bash -lc ' *)",
+      "Bash(wsl -d *)"
+    ]
+  }
+}
