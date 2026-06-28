@@ -1,0 +1,162 @@
+"""A small Gradio frontend: upload an EPUB, get a per-chapter MP3 audiobook.
+
+Run with ``audiobook-reader-web`` (or ``python -m audiobook_reader.webapp``).
+The heavy lifting is delegated to the same pipeline the CLI uses, so the web UI
+is just a thin layer of file upload, option controls and progress reporting.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import zipfile
+from pathlib import Path
+
+import gradio as gr
+
+from .epub_parser import parse_epub
+from .pipeline import build_audiobook
+from .tts import DEFAULT_VOICE, PiperTTS, ensure_voice
+
+DEFAULT_VOICES_DIR = Path.home() / ".local" / "share" / "piper-voices"
+
+# A few known Polish voices; the field allows typing any other Piper voice name.
+POLISH_VOICES = [
+    "pl_PL-bass-high",
+    "pl_PL-darkman-medium",
+    "pl_PL-gosia-medium",
+    "pl_PL-mc_speech-medium",
+    "pl_PL-mls_6892-low",
+]
+
+
+def _zip_chapters(files: list[Path], book_title: str, out_dir: Path) -> Path:
+    """Bundle the chapter MP3s into a single zip for one-click download."""
+    safe = "".join(c for c in book_title if c.isalnum() or c in " -_").strip()
+    zip_path = out_dir / f"{safe or 'audiobook'}.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
+        for f in files:
+            zf.write(f, arcname=f.name)
+    return zip_path
+
+
+def generate(
+    epub_file,
+    voice: str,
+    use_cuda: bool,
+    bitrate: int,
+    length_scale: float,
+    sentence_pause: float,
+    paragraph_pause: float,
+    min_chars: int,
+    progress=gr.Progress(),
+):
+    """Gradio handler: yields status updates, then the final downloads."""
+    if epub_file is None:
+        raise gr.Error("Please upload an EPUB file first.")
+
+    epub_path = Path(epub_file)
+    progress(0.0, desc="Reading EPUB...")
+    book = parse_epub(str(epub_path), min_chars=int(min_chars))
+    if not book.chapters:
+        raise gr.Error(
+            "No chapters found. Try lowering 'Minimum characters per chapter'."
+        )
+
+    total = len(book.chapters)
+    status = [f'**{book.title}** — {book.author}', f"{total} chapter(s) detected.", ""]
+    yield "\n\n".join(status), None, None
+
+    # Resolve (downloading if needed) and load the voice.
+    progress(0.02, desc=f"Loading voice '{voice}'...")
+    model_path = ensure_voice(voice, DEFAULT_VOICES_DIR)
+    tts = PiperTTS(model_path, length_scale=float(length_scale), use_cuda=bool(use_cuda))
+
+    backend = "GPU (CUDA)" if tts.using_cuda else "CPU"
+    if use_cuda and not tts.using_cuda:
+        backend = (
+            "CPU — ⚠️ CUDA requested but unavailable; fell back. "
+            "Fix by running `bash scripts/enable-gpu.sh`."
+        )
+    status.append(f"Backend: **{backend}**")
+    yield "\n\n".join(status), None, None
+
+    # Render to a fresh temp directory so concurrent/old jobs don't collide.
+    out_dir = Path(tempfile.mkdtemp(prefix="audiobook_"))
+    produced: list[Path] = []
+
+    def render_status() -> str:
+        done = [f"- [{i}/{total}] {p.name}" for i, p in enumerate(produced, 1)]
+        return "\n".join(["\n\n".join(status), "", *done])
+
+    for result in build_audiobook(
+        epub_path,
+        out_dir,
+        tts,
+        bitrate=int(bitrate),
+        min_chars=int(min_chars),
+        sentence_pause=float(sentence_pause),
+        paragraph_pause=float(paragraph_pause),
+    ):
+        produced.append(result.path)
+        progress(result.index / total, desc=f"[{result.index}/{total}] {result.title}")
+        yield render_status(), None, None
+
+    zip_path = _zip_chapters(produced, book.title, out_dir)
+    status.append(f"**Done — {len(produced)} chapter(s).**")
+    # Preview the first chapter; offer the whole book as a zip.
+    yield render_status(), str(produced[0]), str(zip_path)
+
+
+def build_interface() -> gr.Blocks:
+    with gr.Blocks(title="Audiobook Reader") as demo:
+        gr.Markdown(
+            "# 📖 Audiobook Reader\n"
+            "Upload an EPUB and generate a per-chapter MP3 audiobook with offline "
+            "Polish text-to-speech (Piper)."
+        )
+        with gr.Row():
+            with gr.Column(scale=1):
+                epub_in = gr.File(label="EPUB file", file_types=[".epub"], type="filepath")
+                voice = gr.Dropdown(
+                    POLISH_VOICES, value=DEFAULT_VOICE, label="Voice",
+                    allow_custom_value=True,
+                    info="Any Piper voice name; downloaded on first use.",
+                )
+                use_cuda = gr.Checkbox(value=False, label="Use GPU (CUDA)")
+                with gr.Accordion("Audio options", open=False):
+                    bitrate = gr.Slider(32, 192, value=64, step=16, label="MP3 bitrate (kbps)")
+                    length_scale = gr.Slider(
+                        0.7, 1.6, value=1.0, step=0.05, label="Speech rate (>1 slower)"
+                    )
+                    sentence_pause = gr.Slider(
+                        0.0, 1.5, value=0.3, step=0.05, label="Pause between sentences (s)"
+                    )
+                    paragraph_pause = gr.Slider(
+                        0.0, 2.5, value=0.8, step=0.1, label="Pause between paragraphs (s)"
+                    )
+                    min_chars = gr.Slider(
+                        0, 1000, value=200, step=50, label="Min characters per chapter"
+                    )
+                run = gr.Button("Generate audiobook", variant="primary")
+            with gr.Column(scale=1):
+                status = gr.Markdown(label="Status")
+                preview = gr.Audio(label="Preview (first chapter)", type="filepath")
+                download = gr.File(label="Download all chapters (.zip)")
+
+        run.click(
+            fn=generate,
+            inputs=[epub_in, voice, use_cuda, bitrate, length_scale,
+                    sentence_pause, paragraph_pause, min_chars],
+            outputs=[status, preview, download],
+        )
+    # One synthesis job at a time (single GPU / CPU-bound workload).
+    demo.queue(default_concurrency_limit=1)
+    return demo
+
+
+def main() -> None:
+    build_interface().launch(server_name="127.0.0.1", server_port=7860)
+
+
+if __name__ == "__main__":
+    main()

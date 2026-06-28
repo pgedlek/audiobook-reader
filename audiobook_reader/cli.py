@@ -129,8 +129,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(
                 "warning: --cuda requested but the CUDA provider could not be "
-                "loaded; falling back to CPU. Check that onnxruntime-gpu and the "
-                "matching CUDA/cuDNN libraries are installed.",
+                "loaded; falling back to CPU. This usually means the CPU "
+                "onnxruntime got reinstalled over onnxruntime-gpu. Fix with:\n"
+                "    bash scripts/enable-gpu.sh",
                 file=sys.stderr,
             )
 

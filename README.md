@@ -59,6 +59,20 @@ Output is one `NN - Chapter title.mp3` per chapter, tagged with the book title
 | `--min-chars` | Skip documents shorter than this (default: 200) |
 | `--list-chapters` | List detected chapters and exit |
 
+## Web UI
+
+A small [Gradio](https://gradio.app) frontend lets you upload an EPUB, pick the
+voice/speed/pauses, optionally enable CUDA, watch per-chapter progress, preview
+the first chapter, and download all chapters as a zip.
+
+```bash
+pip install -e ".[web]"     # installs gradio
+audiobook-reader-web        # serves on http://127.0.0.1:7860
+```
+
+Then open <http://localhost:7860> in your browser (on WSL2, Windows forwards
+`localhost` into WSL automatically). Synthesis jobs run one at a time.
+
 ## GPU acceleration (NVIDIA / CUDA)
 
 On CPU, Piper's `high` model runs at roughly 4–5× real-time. On an NVIDIA GPU it's
@@ -86,6 +100,15 @@ Notes:
 - The CUDA libraries ship inside the `nvidia-*` pip packages; the app calls
   `onnxruntime.preload_dlls()` so you don't need to set `LD_LIBRARY_PATH`.
 - If the GPU can't be used, `--cuda` prints a warning and falls back to CPU.
+
+> **Gotcha:** `piper-tts` depends on the CPU `onnxruntime` package, so running
+> any `pip install` (including `pip install -e .`) can reinstall the CPU build on
+> top of `onnxruntime-gpu` and silently disable CUDA. If CUDA stops working
+> ("CUDAExecutionProvider is not in available providers"), re-enable it with:
+>
+> ```bash
+> bash scripts/enable-gpu.sh
+> ```
 
 ## Polish voices
 

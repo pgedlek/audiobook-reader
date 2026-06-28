@@ -13,8 +13,12 @@ dependencies = [
     "mutagen>=1.47",
 ]
 
+[project.optional-dependencies]
+web = ["gradio>=5"]
+
 [project.scripts]
 audiobook-reader = "audiobook_reader.cli:main"
+audiobook-reader-web = "audiobook_reader.webapp:main"
 
 [build-system]
 requires = ["setuptools>=68"]
