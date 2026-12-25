@@ -6,11 +6,11 @@ import zipfile
 from pathlib import Path
 
 from audiobook_reader.epub_parser import parse_epub
-from audiobook_reader.epub_splitter import EpubSplitter, SplitError
+from audiobook_reader.epub_splitter import EpubSplitter, SplitError, short_name
 
 LONG = "Zdanie o niczym szczególnym. " * 12
 XHTML = '<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="s%20x.css"/></head><body>{}</body></html>'
-CONTAINER = '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="O/b.opf"/></rootfiles></container>'
+CONTAINER = '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="O/b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
 
 
 def make_epub(path, docs, toc, version="2.0", extra=None):
@@ -138,6 +138,26 @@ class SplitterTest(unittest.TestCase):
                 self.assertEqual(keep, b"f.ttf" in zf.read("O/b.opf"))
                 self.assertEqual(keep, b"@font-face" in zf.read("O/s x.css"))
                 self.assertIn(b"p{background", zf.read("O/s x.css"))
+
+    def test_long_names_are_shortened(self):
+        for name, expected in {
+            "Król (tom 1)": "Król (tom 1)",
+            "Waldkauz (Szczepan Twardoch) (z-library.sk, 1lib.sk, z-lib.sk)": "Waldkauz",
+            "Król -- Szczepan Twardoch -- Król 1, 2016 -- WYDAWNICTWO LITERACKIE": "Król",
+            "Psychologia pieniędzy. Ponadczasowe lekcje o bogactwie, chciwości (Morgan Housel)":
+                "Psychologia pieniędzy. Ponadczasowe lekcje o",
+            "x" * 200: "x" * 50,
+            "(" + "y" * 80 + ")": "(" + "y" * 49,
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(expected, short_name(name))
+
+    def test_whole_file_as_one_chapter(self):
+        docs = {"t.xhtml": "<h1>Rozdział 3</h1>", "a.xhtml": f"<p>C1 {LONG}</p>", "b.xhtml": f"<p>C2 {LONG}</p>"}
+        make_epub(self.book, docs, [])
+        self.assertEqual(2, len(parse_epub(str(self.book)).chapters))
+        (only,) = parse_epub(str(self.book), split_chapters=False).chapters
+        self.assertTrue(only.text.startswith("Rozdział 3\n\nC1") and "C2" in only.text)
 
     def test_without_table_of_contents(self):
         docs = {"a.xhtml": "<p>krótko</p>", "b.xhtml": f"<h1>Pierwszy</h1><p>{LONG}</p>", "c.xhtml": f"<p>{LONG}</p>"}

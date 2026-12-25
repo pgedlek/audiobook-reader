@@ -63,6 +63,7 @@ Output is one `NN - Chapter title.mp3` per chapter, tagged with the book title
 | `--sentence-pause` | Silence between sentences in seconds (default: 0.3) |
 | `--paragraph-pause` | Silence between paragraphs in seconds (default: 0.8) |
 | `--cuda` | Run synthesis on an NVIDIA GPU (see below) |
+| `--no-split` | Make one MP3 from the whole file, e.g. an EPUB that is already one chapter |
 | `--min-chars` | Skip documents shorter than this (default: 200) |
 | `--list-chapters` | List detected chapters and exit |
 
@@ -91,7 +92,8 @@ licensed CC-BY-NC: personal, non-commercial use only.
 
 A small [Gradio](https://gradio.app) frontend lets you upload an EPUB, pick the
 voice/speed/pauses, optionally enable CUDA, watch per-chapter progress, preview
-the first chapter, and download all chapters as a zip.
+the first chapter, and download all chapters as a zip. Untick **Split into chapters**
+to turn a file that is already a single chapter into one MP3.
 
 ```bash
 pip install -e ".[web]"     # installs gradio

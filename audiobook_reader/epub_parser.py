@@ -84,11 +84,14 @@ def _first_metadata(book: epub.EpubBook, name: str, default: str) -> str:
     return default
 
 
-def parse_epub(path: str, min_chars: int = 200) -> Book:
+def parse_epub(path: str, min_chars: int = 200, split_chapters: bool = True) -> Book:
     """Parse an EPUB into an ordered list of chapters.
 
     Documents shorter than ``min_chars`` (covers, title pages, the table of
     contents, copyright notices) are skipped so they don't become tiny tracks.
+
+    With ``split_chapters=False`` the whole file, short documents included, is
+    one chapter: for an EPUB that already holds just a single chapter.
     """
     with warnings.catch_warnings():
         # ebooklib emits assorted FutureWarning/UserWarning on read; quiet them.
@@ -108,12 +111,16 @@ def parse_epub(path: str, min_chars: int = 200) -> Book:
             continue
 
         chapter_title, body = _clean_text(item.get_content())
-        if len(body) < min_chars:
+        if len(body) < (min_chars if split_chapters else 1):
             continue
 
         index += 1
         if not chapter_title:
             chapter_title = f"Rozdział {index}"
         chapters.append(Chapter(index=index, title=chapter_title, text=body))
+
+    if not split_chapters and chapters:
+        text = "\n\n".join(c.text for c in chapters)
+        chapters = [Chapter(index=1, title=title, text=text)]
 
     return Book(title=title, author=author, chapters=chapters)

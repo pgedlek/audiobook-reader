@@ -15,7 +15,7 @@ import gradio as gr
 
 from . import omnivoice
 from .epub_parser import parse_epub
-from .epub_splitter import EpubSplitter, SplitError
+from .epub_splitter import EpubSplitter, SplitError, short_name
 from .pipeline import build_audiobook
 from .tts import DEFAULT_VOICE, PiperTTS, ensure_voice
 
@@ -37,7 +37,7 @@ POLISH_VOICES = [
 
 def _zip_chapters(files: list[Path], book_title: str, out_dir: Path) -> Path:
     """Bundle the chapter files into a single zip for one-click download."""
-    safe = "".join(c for c in book_title if c.isalnum() or c in " -_").strip()
+    safe = "".join(c for c in book_title if c.isalnum() or c in " -_")[:60].strip()
     zip_path = out_dir / f"{safe or 'audiobook'}.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
         for f in files:
@@ -47,6 +47,7 @@ def _zip_chapters(files: list[Path], book_title: str, out_dir: Path) -> Path:
 
 def generate(
     epub_file,
+    split_chapters: bool,
     engine: str,
     voice: str,
     use_cuda: bool,
@@ -63,14 +64,14 @@ def generate(
 
     epub_path = Path(epub_file)
     progress(0.0, desc="Reading EPUB...")
-    book = parse_epub(str(epub_path), min_chars=int(min_chars))
+    book = parse_epub(str(epub_path), int(min_chars), split_chapters)
     if not book.chapters:
         raise gr.Error(
             "No chapters found. Try lowering 'Minimum characters per chapter'."
         )
 
     total = len(book.chapters)
-    status = [f'**{book.title}** — {book.author}', f"{total} chapter(s) detected.", ""]
+    status = [f'**{book.title}** — {book.author}', f"{total} chapter(s) detected." if split_chapters else "Converting the whole file into one MP3.", ""]
     yield "\n\n".join(status), None, None
 
     if engine != PIPER:
@@ -112,6 +113,7 @@ def generate(
             tts,
             bitrate=int(bitrate),
             min_chars=int(min_chars),
+            split_chapters=split_chapters,
             sentence_pause=float(sentence_pause),
             paragraph_pause=float(paragraph_pause),
             on_progress=show_progress,
@@ -121,10 +123,10 @@ def generate(
     finally:
         tts.close()
 
-    zip_path = _zip_chapters(produced, book.title, out_dir)
-    status.append(f"**Done — {len(produced)} chapter(s).**")
-    # Preview the first chapter; offer the whole book as a zip.
-    yield render_status(), str(produced[0]), str(zip_path)
+    status.append(f"**Done — {len(produced)} file(s).**")
+    # Preview the first chapter; offer the whole book as a zip, or a lone MP3 as it is.
+    result = _zip_chapters(produced, book.title, out_dir) if split_chapters else produced[0]
+    yield render_status(), str(produced[0]), str(result)
 
 
 def list_sections(epub_file):
@@ -154,7 +156,7 @@ def split(epub_file, selected: list[int], keep_fonts: bool = False):
         files = EpubSplitter(epub_file).write(out_dir, selected, keep_fonts)
     except SplitError as exc:
         raise gr.Error(str(exc))
-    zip_path = _zip_chapters(files, f"{Path(epub_file).stem}_chapters", out_dir)
+    zip_path = _zip_chapters(files, f"{short_name(Path(epub_file).stem)}_chapters", out_dir)
     status = "\n".join([f"**Done: {len(files)} file(s).**", "", *(f"- {f.name}" for f in files)])
     return status, str(zip_path)
 
@@ -163,6 +165,11 @@ def _audiobook_tab() -> None:
     with gr.Row():
         with gr.Column(scale=1):
             epub_in = gr.File(label="EPUB file", file_types=[".epub"], type="filepath")
+            split_chapters = gr.Checkbox(
+                value=True, label="Split into chapters",
+                info="Makes one MP3 per chapter. Untick for a file that is already a single "
+                "chapter, such as one from the Split EPUB tab: you get one MP3.",
+            )
             engine = gr.Radio(
                 [PIPER, OMNIVOICE, OMNIVOICE_FAST],
                 value=OMNIVOICE if omnivoice.is_installed() else PIPER,
@@ -193,11 +200,11 @@ def _audiobook_tab() -> None:
         with gr.Column(scale=1):
             status = gr.Markdown(label="Status")
             preview = gr.Audio(label="Preview (first chapter)", type="filepath")
-            download = gr.File(label="Download all chapters (.zip)")
+            download = gr.File(label="Download (.zip, or .mp3 if not split)")
 
     run.click(
         fn=generate,
-        inputs=[epub_in, engine, voice, use_cuda, bitrate, length_scale,
+        inputs=[epub_in, split_chapters, engine, voice, use_cuda, bitrate, length_scale,
                 sentence_pause, paragraph_pause, min_chars],
         outputs=[status, preview, download],
     )

@@ -37,21 +37,27 @@ def build_audiobook(
     *,
     bitrate: int = 64,
     min_chars: int = 200,
+    split_chapters: bool = True,
     sentence_pause: float = 0.3,
     paragraph_pause: float = 0.8,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> Iterator[ChapterResult]:
     """Generate one MP3 per chapter, yielding a result after each is written.
 
+    With ``split_chapters=False`` the whole EPUB becomes one MP3 with its name.
+
     ``on_progress(chapter, total, fraction)`` is called while a chapter renders.
     """
-    book: Book = parse_epub(str(epub_path), min_chars=min_chars)
+    book: Book = parse_epub(str(epub_path), min_chars=min_chars, split_chapters=split_chapters)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     total = len(book.chapters)
     for chapter in book.chapters:
-        filename = f"{chapter.index:02d} - {_safe_filename(chapter.title)}.mp3"
+        if split_chapters:
+            filename = f"{chapter.index:02d} - {_safe_filename(chapter.title)}.mp3"
+        else:
+            filename = f"{Path(epub_path).stem}.mp3"
         out_path = out_dir / filename
 
         chunks = tts.synthesize_with_pauses(

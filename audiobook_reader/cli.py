@@ -94,6 +94,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--no-split",
+        dest="split_chapters",
+        action="store_false",
+        help="make one MP3 from the whole file, e.g. an EPUB already split into chapters",
+    )
+    parser.add_argument(
         "--min-chars",
         type=int,
         default=200,
@@ -142,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Inspect-only mode: handy for checking chapter splitting before a long run.
     if args.list_chapters:
-        book = parse_epub(str(args.epub), min_chars=args.min_chars)
+        book = parse_epub(str(args.epub), args.min_chars, args.split_chapters)
         print(f'"{book.title}" — {book.author}')
         print(f"{len(book.chapters)} chapter(s):")
         for ch in book.chapters:
@@ -151,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = args.output
     if out_dir is None:
-        book = parse_epub(str(args.epub), min_chars=args.min_chars)
+        book = parse_epub(str(args.epub), args.min_chars, args.split_chapters)
         out_dir = Path(book.title.strip() or args.epub.stem)
 
     if args.engine == "omnivoice":
@@ -186,6 +192,7 @@ def _render(args: argparse.Namespace, tts: SpeechEngine, out_dir: Path) -> int:
         tts,
         bitrate=args.bitrate,
         min_chars=args.min_chars,
+        split_chapters=args.split_chapters,
         sentence_pause=args.sentence_pause,
         paragraph_pause=args.paragraph_pause,
         on_progress=show_progress if sys.stdout.isatty() else None,

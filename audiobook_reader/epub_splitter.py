@@ -40,6 +40,20 @@ _FONT_FILES = (".ttf", ".otf", ".woff", ".woff2")
 _DOCUMENT_TYPES = {"application/xhtml+xml", "text/html"}
 
 
+def short_name(stem: str, limit: int = 50) -> str:
+    """Shorten a long file name, dropping trailing "(author) (site)" details first.
+
+    Windows can't handle paths over 259 characters well: past that, browsers are
+    given a legacy name ending in ".EPU" and refuse the file as "not an .epub".
+    """
+    if len(stem) <= limit:
+        return stem
+    stem = re.split(r"\s+(?:\(|\[|--\s)", stem, maxsplit=1)[0] or stem
+    if len(stem) > limit:
+        stem = stem[: limit + 1].rsplit(" ", 1)[0][:limit]
+    return stem.rstrip(" .,;:-–_")
+
+
 class SplitError(ValueError):
     """The EPUB can't be split; the message is meant for the user."""
 
@@ -319,9 +333,9 @@ class EpubSplitter:
         """
         if selected is None:
             selected = [i for i, s in enumerate(self.sections) if s.is_chapter]
-        paths = []
+        name, paths = short_name(self.path.stem), []
         for number, index in enumerate(sorted(selected), 1):
-            path = Path(out_dir) / f"{self.path.stem}_chapter{number}.epub"
+            path = Path(out_dir) / f"{name}_chapter{number}.epub"
             self._write_one(path, self.sections[index], number, keep_fonts)
             paths.append(path)
         return paths
