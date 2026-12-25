@@ -188,10 +188,10 @@ def _audiobook_tab() -> None:
                     0.7, 1.6, value=1.0, step=0.05, label="Speech rate (>1 slower)"
                 )
                 sentence_pause = gr.Slider(
-                    0.0, 1.5, value=0.3, step=0.05, label="Pause between sentences (s)"
+                    0.0, 1.5, value=0.2, step=0.05, label="Pause between sentences (s)"
                 )
                 paragraph_pause = gr.Slider(
-                    0.0, 2.5, value=0.8, step=0.1, label="Pause between paragraphs (s)"
+                    0.0, 2.5, value=0.5, step=0.1, label="Pause between paragraphs (s)"
                 )
                 min_chars = gr.Slider(
                     0, 1000, value=200, step=50, label="Min characters per chapter"

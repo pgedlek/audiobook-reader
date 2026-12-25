@@ -38,8 +38,8 @@ def build_audiobook(
     bitrate: int = 64,
     min_chars: int = 200,
     split_chapters: bool = True,
-    sentence_pause: float = 0.3,
-    paragraph_pause: float = 0.8,
+    sentence_pause: float = 0.2,
+    paragraph_pause: float = 0.5,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> Iterator[ChapterResult]:
     """Generate one MP3 per chapter, yielding a result after each is written.
