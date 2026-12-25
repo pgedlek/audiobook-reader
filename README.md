@@ -1,8 +1,11 @@
 # audiobook-reader
 
-Convert EPUB ebooks into per-chapter **MP3** audiobooks using **Piper**, a fast
-offline neural text-to-speech engine. Defaults to the deep Polish voice
-`pl_PL-bass-high`, but any Piper voice works.
+Convert Polish EPUB ebooks into per-chapter **MP3** audiobooks, with a choice of
+two offline text-to-speech engines:
+
+- **Piper** (default): fast, runs on CPU or GPU, any Piper voice.
+- **OmniVoice**: a deep male narrator with far fewer mispronounced words, but much
+  slower. Needs an NVIDIA GPU. See [OmniVoice](#omnivoice-clearest-narrator).
 
 Everything runs locally — no internet (after the one-time voice download), no API
 keys, no quotas.
@@ -12,7 +15,9 @@ keys, no quotas.
 ```
 EPUB  ──ebooklib/BeautifulSoup──►  chapters (clean text)
                                         │
-                                   Piper TTS (offline)
+                       numbers and abbreviations → words
+                                        │
+                              Piper or OmniVoice (offline)
                                         │  streamed PCM
                                      lameenc
                                         │
@@ -48,6 +53,8 @@ Output is one `NN - Chapter title.mp3` per chapter, tagged with the book title
 | Option | Description |
 | --- | --- |
 | `-o, --output` | Output directory (default: `./<book title>`) |
+| `-e, --engine` | `piper` (default) or `omnivoice` |
+| `--fast` | OmniVoice only: nearly twice as fast, may slur an occasional word |
 | `-v, --voice` | Piper voice name to download/use (default: `pl_PL-bass-high`) |
 | `-m, --model` | Use a local `.onnx` model instead of downloading |
 | `--voices-dir` | Where downloaded voices are cached |
@@ -58,6 +65,27 @@ Output is one `NN - Chapter title.mp3` per chapter, tagged with the book title
 | `--cuda` | Run synthesis on an NVIDIA GPU (see below) |
 | `--min-chars` | Skip documents shorter than this (default: 200) |
 | `--list-chapters` | List detected chapters and exit |
+
+## OmniVoice (clearest narrator)
+
+```bash
+bash scripts/setup-omnivoice.sh                      # once, ~11 GB
+audiobook-reader book.epub -o out/ --engine omnivoice
+audiobook-reader book.epub -o out/ --engine omnivoice --fast
+```
+
+Measured on an RTX 3050 laptop GPU (100,000 characters is roughly 2.5 hours of audio):
+
+| | Time per 100,000 characters |
+| --- | --- |
+| Piper on GPU | ~10 min |
+| OmniVoice `--fast` | ~35 min |
+| OmniVoice | ~70 min |
+
+It is installed in its own virtualenv under `~/.local/share/audiobook-reader`, so
+it can't disturb Piper's CUDA setup. The narrator imitates the recording in
+`audiobook_reader/assets/`, made with Piper's `bass` voice. The model weights are
+licensed CC-BY-NC: personal, non-commercial use only.
 
 ## Web UI
 

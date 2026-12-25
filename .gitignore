@@ -4,10 +4,12 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.claude/
 
 # Generated audio and downloaded voice models
 *.mp3
 *.wav
+!audiobook_reader/assets/*.wav
 *.onnx
 *.onnx.json
 voices/

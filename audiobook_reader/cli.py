@@ -6,9 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import omnivoice
 from .epub_parser import parse_epub
 from .pipeline import build_audiobook
-from .tts import DEFAULT_VOICE, PiperTTS, ensure_voice
+from .tts import DEFAULT_VOICE, PiperTTS, SpeechEngine, ensure_voice
 
 DEFAULT_VOICES_DIR = Path.home() / ".local" / "share" / "piper-voices"
 
@@ -17,7 +18,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="audiobook-reader",
         description="Convert an EPUB ebook into per-chapter MP3 files using "
-        "offline Piper TTS (Polish by default).",
+        "offline Polish text-to-speech.",
     )
     parser.add_argument("epub", type=Path, help="path to the input .epub file")
     parser.add_argument(
@@ -28,7 +29,22 @@ def _build_parser() -> argparse.ArgumentParser:
         help="output directory for MP3 files (default: ./<book title>)",
     )
 
-    voice = parser.add_argument_group("voice")
+    engine = parser.add_argument_group("engine")
+    engine.add_argument(
+        "-e",
+        "--engine",
+        choices=["piper", "omnivoice"],
+        default="piper",
+        help="piper: fast; omnivoice: clearest speech, much slower, needs an "
+        "NVIDIA GPU and scripts/setup-omnivoice.sh (default: piper)",
+    )
+    engine.add_argument(
+        "--fast",
+        action="store_true",
+        help="omnivoice only: nearly twice as fast, may slur an occasional word",
+    )
+
+    voice = parser.add_argument_group("piper voice (ignored by omnivoice)")
     voice.add_argument(
         "-v",
         "--voice",
@@ -91,6 +107,32 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _load_piper(args: argparse.Namespace) -> PiperTTS | None:
+    # Resolve the voice model (download on first use unless a local model given).
+    if args.model is not None:
+        model_path = args.model
+        if not model_path.is_file():
+            print(f"error: model not found: {model_path}", file=sys.stderr)
+            return None
+    else:
+        print(f"Loading voice '{args.voice}' (downloading if needed)...")
+        model_path = ensure_voice(args.voice, args.voices_dir)
+
+    tts = PiperTTS(model_path, length_scale=args.length_scale, use_cuda=args.cuda)
+    if args.cuda:
+        if tts.using_cuda:
+            print("GPU acceleration: CUDA enabled.")
+        else:
+            print(
+                "warning: --cuda requested but the CUDA provider could not be "
+                "loaded; falling back to CPU. This usually means the CPU "
+                "onnxruntime got reinstalled over onnxruntime-gpu. Fix with:\n"
+                "    bash scripts/enable-gpu.sh",
+                file=sys.stderr,
+            )
+    return tts
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
@@ -112,28 +154,29 @@ def main(argv: list[str] | None = None) -> int:
         book = parse_epub(str(args.epub), min_chars=args.min_chars)
         out_dir = Path(book.title.strip() or args.epub.stem)
 
-    # Resolve the voice model (download on first use unless a local model given).
-    if args.model is not None:
-        model_path = args.model
-        if not model_path.is_file():
-            print(f"error: model not found: {model_path}", file=sys.stderr)
-            return 2
-    else:
-        print(f"Loading voice '{args.voice}' (downloading if needed)...")
-        model_path = ensure_voice(args.voice, args.voices_dir)
-
-    tts = PiperTTS(model_path, length_scale=args.length_scale, use_cuda=args.cuda)
-    if args.cuda:
-        if tts.using_cuda:
-            print("GPU acceleration: CUDA enabled.")
-        else:
+    if args.engine == "omnivoice":
+        if not omnivoice.is_installed():
             print(
-                "warning: --cuda requested but the CUDA provider could not be "
-                "loaded; falling back to CPU. This usually means the CPU "
-                "onnxruntime got reinstalled over onnxruntime-gpu. Fix with:\n"
-                "    bash scripts/enable-gpu.sh",
+                "error: OmniVoice is not set up. Run:\n    bash scripts/setup-omnivoice.sh",
                 file=sys.stderr,
             )
+            return 2
+        print("Loading OmniVoice (takes up to a minute)...")
+        tts = omnivoice.OmniVoiceTTS(length_scale=args.length_scale, fast=args.fast)
+    else:
+        tts = _load_piper(args)
+        if tts is None:
+            return 2
+
+    try:
+        return _render(args, tts, out_dir)
+    finally:
+        tts.close()
+
+
+def _render(args: argparse.Namespace, tts: SpeechEngine, out_dir: Path) -> int:
+    def show_progress(chapter: int, total: int, fraction: float) -> None:
+        print(f"\r  [{chapter}/{total}] {fraction:4.0%}", end="", flush=True)
 
     print(f"Writing MP3 files to: {out_dir}")
     count = 0
@@ -145,9 +188,11 @@ def main(argv: list[str] | None = None) -> int:
         min_chars=args.min_chars,
         sentence_pause=args.sentence_pause,
         paragraph_pause=args.paragraph_pause,
+        on_progress=show_progress if sys.stdout.isatty() else None,
     ):
         count += 1
-        print(f"  [{result.index}/{result.total}] {result.path.name}")
+        start = "\r" if sys.stdout.isatty() else ""
+        print(f"{start}  [{result.index}/{result.total}] {result.path.name}")
 
     if count == 0:
         print(

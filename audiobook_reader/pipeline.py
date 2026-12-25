@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Callable, Iterator
 
 from .audio import encode_pcm_to_mp3, tag_mp3
 from .epub_parser import Book, parse_epub
-from .tts import PiperTTS
+from .textnorm import normalize
+from .tts import SpeechEngine
 
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -31,15 +33,18 @@ class ChapterResult:
 def build_audiobook(
     epub_path: str | Path,
     out_dir: str | Path,
-    tts: PiperTTS,
+    tts: SpeechEngine,
     *,
     bitrate: int = 64,
     min_chars: int = 200,
     sentence_pause: float = 0.3,
     paragraph_pause: float = 0.8,
-    on_progress: Callable[[ChapterResult], None] | None = None,
+    on_progress: Callable[[int, int, float], None] | None = None,
 ) -> Iterator[ChapterResult]:
-    """Generate one MP3 per chapter, yielding a result after each is written."""
+    """Generate one MP3 per chapter, yielding a result after each is written.
+
+    ``on_progress(chapter, total, fraction)`` is called while a chapter renders.
+    """
     book: Book = parse_epub(str(epub_path), min_chars=min_chars)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -50,9 +55,10 @@ def build_audiobook(
         out_path = out_dir / filename
 
         chunks = tts.synthesize_with_pauses(
-            chapter.text,
+            normalize(chapter.text),
             sentence_pause=sentence_pause,
             paragraph_pause=paragraph_pause,
+            on_progress=on_progress and partial(on_progress, chapter.index, total),
         )
         encode_pcm_to_mp3(chunks, out_path, bitrate=bitrate)
         tag_mp3(
@@ -64,7 +70,4 @@ def build_audiobook(
             total_tracks=total,
         )
 
-        result = ChapterResult(chapter.index, total, chapter.title, out_path)
-        if on_progress is not None:
-            on_progress(result)
-        yield result
+        yield ChapterResult(chapter.index, total, chapter.title, out_path)

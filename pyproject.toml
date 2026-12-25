@@ -1,7 +1,7 @@
 [project]
 name = "audiobook-reader"
 version = "0.1.0"
-description = "Convert EPUB ebooks into per-chapter MP3 audiobooks using offline Piper TTS (Polish)."
+description = "Convert EPUB ebooks into per-chapter MP3 audiobooks using offline Polish text-to-speech."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -26,3 +26,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["audiobook_reader*"]
+
+[tool.setuptools.package-data]
+audiobook_reader = ["assets/*"]

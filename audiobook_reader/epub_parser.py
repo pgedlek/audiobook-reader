@@ -7,7 +7,7 @@ import warnings
 from dataclasses import dataclass, field
 
 import ebooklib
-from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
+from bs4 import BeautifulSoup, NavigableString, XMLParsedAsHTMLWarning
 from ebooklib import epub
 
 # EPUB documents are XHTML; parsing them with the (faster, more lenient) lxml
@@ -33,31 +33,46 @@ class Book:
     chapters: list[Chapter] = field(default_factory=list)
 
 
-# Collapse runs of spaces/tabs but keep paragraph breaks (blank lines).
-_INLINE_WS = re.compile(r"[ \t ]+")
-_BLANK_LINES = re.compile(r"\n\s*\n\s*\n+")
+# Elements that start a new paragraph. Everything else (span, em, a...) is inline.
+_BLOCKS = [
+    "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "section",
+    "article", "tr", "dt", "dd", "pre", "figure", "figcaption", "hr",
+]
+_INVISIBLE = re.compile("[\u00ad\u200b\u200c\u200d\ufeff]")  # soft hyphens, zero-width
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
 
 def _clean_text(raw_html: bytes) -> tuple[str, str]:
-    """Return (title, body_text) extracted from one XHTML document."""
+    """Return (title, body_text) from one XHTML document.
+
+    Paragraphs in ``body_text`` are separated by a blank line.
+    """
     soup = BeautifulSoup(raw_html, "lxml")
 
     # Drop non-spoken content.
     for tag in soup(["script", "style", "head", "sup", "sub"]):
         tag.decompose()
 
+    # Line breaks in the source are just spaces; real breaks come from the tags.
+    for node in soup.find_all(string=True):
+        if type(node) is NavigableString:  # not comments, doctype...
+            node.replace_with(re.sub(r"\s+", " ", _INVISIBLE.sub("", node)))
+
     # The first heading usually names the chapter.
     heading = soup.find(["h1", "h2", "h3", "h4"])
     title = heading.get_text(" ", strip=True) if heading else ""
 
-    # Use newlines between block elements so paragraphs stay separated.
-    text = soup.get_text("\n")
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    for block in soup.find_all(_BLOCKS):
+        block.insert_before("\n\n")
+        block.insert_after("\n\n")
 
-    # Normalise whitespace: trim each line, collapse inline runs,
-    # and squeeze 3+ blank lines down to a single paragraph break.
-    lines = [_INLINE_WS.sub(" ", line).strip() for line in text.splitlines()]
-    text = "\n".join(line for line in lines if line)
-    text = _BLANK_LINES.sub("\n\n", text).strip()
+    paragraphs = (
+        "\n".join(" ".join(line.split()) for line in part.strip().splitlines())
+        for part in _PARAGRAPH_BREAK.split(soup.get_text())
+    )
+    text = "\n\n".join(p for p in paragraphs if p)
 
     return title, text
 

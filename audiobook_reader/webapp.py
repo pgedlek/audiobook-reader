@@ -13,11 +13,16 @@ from pathlib import Path
 
 import gradio as gr
 
+from . import omnivoice
 from .epub_parser import parse_epub
 from .pipeline import build_audiobook
 from .tts import DEFAULT_VOICE, PiperTTS, ensure_voice
 
 DEFAULT_VOICES_DIR = Path.home() / ".local" / "share" / "piper-voices"
+
+PIPER = "Piper (fast)"
+OMNIVOICE = "OmniVoice (clearest, slow)"
+OMNIVOICE_FAST = "OmniVoice fast (may slur a word)"
 
 # A few known Polish voices; the field allows typing any other Piper voice name.
 POLISH_VOICES = [
@@ -41,6 +46,7 @@ def _zip_chapters(files: list[Path], book_title: str, out_dir: Path) -> Path:
 
 def generate(
     epub_file,
+    engine: str,
     voice: str,
     use_cuda: bool,
     bitrate: int,
@@ -66,13 +72,20 @@ def generate(
     status = [f'**{book.title}** — {book.author}', f"{total} chapter(s) detected.", ""]
     yield "\n\n".join(status), None, None
 
-    # Resolve (downloading if needed) and load the voice.
-    progress(0.02, desc=f"Loading voice '{voice}'...")
-    model_path = ensure_voice(voice, DEFAULT_VOICES_DIR)
-    tts = PiperTTS(model_path, length_scale=float(length_scale), use_cuda=bool(use_cuda))
-
-    backend = "GPU (CUDA)" if tts.using_cuda else "CPU"
-    if use_cuda and not tts.using_cuda:
+    if engine != PIPER:
+        progress(0.02, desc="Loading OmniVoice...")
+        try:
+            tts = omnivoice.OmniVoiceTTS(float(length_scale), fast=engine == OMNIVOICE_FAST)
+        except RuntimeError as exc:
+            raise gr.Error(str(exc))
+        backend = "OmniVoice on GPU"
+    else:
+        # Resolve (downloading if needed) and load the voice.
+        progress(0.02, desc=f"Loading voice '{voice}'...")
+        model_path = ensure_voice(voice, DEFAULT_VOICES_DIR)
+        tts = PiperTTS(model_path, length_scale=float(length_scale), use_cuda=bool(use_cuda))
+        backend = "Piper on GPU (CUDA)" if tts.using_cuda else "Piper on CPU"
+    if engine == PIPER and use_cuda and not tts.using_cuda:
         backend = (
             "CPU — ⚠️ CUDA requested but unavailable; fell back. "
             "Fix by running `bash scripts/enable-gpu.sh`."
@@ -88,18 +101,24 @@ def generate(
         done = [f"- [{i}/{total}] {p.name}" for i, p in enumerate(produced, 1)]
         return "\n".join(["\n\n".join(status), "", *done])
 
-    for result in build_audiobook(
-        epub_path,
-        out_dir,
-        tts,
-        bitrate=int(bitrate),
-        min_chars=int(min_chars),
-        sentence_pause=float(sentence_pause),
-        paragraph_pause=float(paragraph_pause),
-    ):
-        produced.append(result.path)
-        progress(result.index / total, desc=f"[{result.index}/{total}] {result.title}")
-        yield render_status(), None, None
+    def show_progress(chapter: int, _total: int, fraction: float) -> None:
+        progress((chapter - 1 + fraction) / total, desc=f"Chapter {chapter}/{total}: {fraction:.0%}")
+
+    try:
+        for result in build_audiobook(
+            epub_path,
+            out_dir,
+            tts,
+            bitrate=int(bitrate),
+            min_chars=int(min_chars),
+            sentence_pause=float(sentence_pause),
+            paragraph_pause=float(paragraph_pause),
+            on_progress=show_progress,
+        ):
+            produced.append(result.path)
+            yield render_status(), None, None
+    finally:
+        tts.close()
 
     zip_path = _zip_chapters(produced, book.title, out_dir)
     status.append(f"**Done — {len(produced)} chapter(s).**")
@@ -112,17 +131,23 @@ def build_interface() -> gr.Blocks:
         gr.Markdown(
             "# 📖 Audiobook Reader\n"
             "Upload an EPUB and generate a per-chapter MP3 audiobook with offline "
-            "Polish text-to-speech (Piper)."
+            "Polish text-to-speech."
         )
         with gr.Row():
             with gr.Column(scale=1):
                 epub_in = gr.File(label="EPUB file", file_types=[".epub"], type="filepath")
+                engine = gr.Radio(
+                    [PIPER, OMNIVOICE, OMNIVOICE_FAST],
+                    value=OMNIVOICE if omnivoice.is_installed() else PIPER,
+                    label="Narrator",
+                    info="OmniVoice always uses the GPU and its own deep voice.",
+                )
                 voice = gr.Dropdown(
-                    POLISH_VOICES, value=DEFAULT_VOICE, label="Voice",
+                    POLISH_VOICES, value=DEFAULT_VOICE, label="Piper voice",
                     allow_custom_value=True,
                     info="Any Piper voice name; downloaded on first use.",
                 )
-                use_cuda = gr.Checkbox(value=False, label="Use GPU (CUDA)")
+                use_cuda = gr.Checkbox(value=False, label="Run Piper on the GPU (CUDA)")
                 with gr.Accordion("Audio options", open=False):
                     bitrate = gr.Slider(32, 192, value=64, step=16, label="MP3 bitrate (kbps)")
                     length_scale = gr.Slider(
@@ -145,7 +170,7 @@ def build_interface() -> gr.Blocks:
 
         run.click(
             fn=generate,
-            inputs=[epub_in, voice, use_cuda, bitrate, length_scale,
+            inputs=[epub_in, engine, voice, use_cuda, bitrate, length_scale,
                     sentence_pause, paragraph_pause, min_chars],
             outputs=[status, preview, download],
         )
