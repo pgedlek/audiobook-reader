@@ -28,11 +28,12 @@ def make_epub(path, docs, toc, version="2.0", extra=None):
 
     items = "".join(f'<item id="{n}" href="{n}" media-type="application/xhtml+xml"/>' for n in docs)
     files = {
-        "META-INF/container.xml": CONTAINER, "O/s x.css": "p{background:url(img/a.png)}",
+        "META-INF/container.xml": CONTAINER, "O/s x.css": "@font-face { src: url(f.ttf) } p{background:url(img/a.png)}", "O/f.ttf": "FONT",
         "O/img/a.png": "PNG", "O/img/unused.png": "PNG",
         **{f"O/{n}": XHTML.format(b) for n, b in docs.items()},
     }
     items += (
+        '<item id="f" href="f.ttf" media-type="application/x-font-ttf"/>'
         '<item id="css" href="s%20x.css" media-type="text/css"/><item id="a" href="img/a.png" '
         'media-type="image/png"/><item id="u" href="img/unused.png" media-type="image/png"/>'
     )
@@ -128,6 +129,15 @@ class SplitterTest(unittest.TestCase):
         self.assertNotIn("O/notes.xhtml", zipfile.ZipFile(paths[1]).namelist())
         # Notes stay reachable by link, but the narrator doesn't read them as a chapter.
         self.assertNotIn("NOTKA", self.texts(paths)[0])
+
+    def test_fonts_are_optional(self):
+        splitter, paths = self.split({"c1.xhtml": f"<p>C1 {LONG}</p>"}, [("I", "c1.xhtml", [])])
+        for keep in (False, True):
+            with self.subTest(keep), zipfile.ZipFile(splitter.write(self.dir, keep_fonts=keep)[0]) as zf:
+                self.assertEqual(keep, "O/f.ttf" in zf.namelist())
+                self.assertEqual(keep, b"f.ttf" in zf.read("O/b.opf"))
+                self.assertEqual(keep, b"@font-face" in zf.read("O/s x.css"))
+                self.assertIn(b"p{background", zf.read("O/s x.css"))
 
     def test_without_table_of_contents(self):
         docs = {"a.xhtml": "<p>krótko</p>", "b.xhtml": f"<h1>Pierwszy</h1><p>{LONG}</p>", "c.xhtml": f"<p>{LONG}</p>"}

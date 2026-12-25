@@ -143,7 +143,7 @@ def list_sections(epub_file):
     return gr.CheckboxGroup(choices=choices, value=chapters, visible=True), status, None
 
 
-def split(epub_file, selected: list[int]):
+def split(epub_file, selected: list[int], keep_fonts: bool = False):
     """Gradio handler: write one EPUB per ticked section and zip them."""
     if epub_file is None:
         raise gr.Error("Please upload an EPUB file first.")
@@ -151,7 +151,7 @@ def split(epub_file, selected: list[int]):
         raise gr.Error("Tick at least one chapter.")
     out_dir = Path(tempfile.mkdtemp(prefix="epub_split_"))
     try:
-        files = EpubSplitter(epub_file).write(out_dir, selected)
+        files = EpubSplitter(epub_file).write(out_dir, selected, keep_fonts)
     except SplitError as exc:
         raise gr.Error(str(exc))
     zip_path = _zip_chapters(files, f"{Path(epub_file).stem}_chapters", out_dir)
@@ -211,13 +211,18 @@ def _split_tab() -> None:
                 label="Chapters to save", visible=False,
                 info="Each ticked item becomes its own EPUB, numbered from 1.",
             )
+            keep_fonts = gr.Checkbox(
+                value=False, label="Keep original fonts",
+                info="Copies the fonts into every chapter, so files get much bigger. "
+                "Not needed for audiobooks.",
+            )
             run = gr.Button("Split into chapters", variant="primary")
         with gr.Column(scale=1):
             status = gr.Markdown(label="Status")
             download = gr.File(label="Download all chapters (.zip)")
 
     epub_in.change(fn=list_sections, inputs=epub_in, outputs=[sections, status, download])
-    run.click(fn=split, inputs=[epub_in, sections], outputs=[status, download])
+    run.click(fn=split, inputs=[epub_in, sections, keep_fonts], outputs=[status, download])
 
 
 def build_interface() -> gr.Blocks:

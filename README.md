@@ -106,7 +106,8 @@ Then open <http://localhost:7860> in your browser (on WSL2, Windows forwards
 The **Split EPUB** tab turns `title.epub` into a zip with `title_chapter1.epub`,
 `title_chapter2.epub` and so on. Chapters come from the book's table of contents;
 covers, footnotes and similar pages start unticked. Linked footnotes are copied
-into each chapter that uses them. Copy-protected (DRM) books can't be split.
+into each chapter that uses them. Fonts are left out to keep the files small, unless
+**Keep original fonts** is ticked. Copy-protected (DRM) books can't be split.
 
 ## GPU acceleration (NVIDIA / CUDA)
 

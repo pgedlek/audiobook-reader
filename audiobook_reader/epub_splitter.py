@@ -2,7 +2,8 @@
 
 Chapters come from the book's own table of contents, because files inside an
 EPUB don't reliably match chapters: one file may hold several, or one chapter
-may span several files. Formatting, images and linked footnotes are kept.
+may span several files. Formatting, images and linked footnotes are kept. Fonts
+are left out by default: a copy in every chapter can multiply the book's size.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ _NOTES = re.compile(r"przypis|note|annot", re.IGNORECASE)
 _PART = re.compile(r"(część|księga|tom|part|book|volume)\b", re.IGNORECASE)
 _MIN_CHAPTER_CHARS = 200
 _CSS_URL = re.compile(r"""url\(\s*['"]?([^'")]+)|@import\s+['"]([^'"]+)""")
+_FONT_FACE = re.compile(rb"@font-face\s*\{[^}]*\}")
+_FONT_FILES = (".ttf", ".otf", ".woff", ".woff2")
 _DOCUMENT_TYPES = {"application/xhtml+xml", "text/html"}
 
 
@@ -307,7 +310,9 @@ class EpubSplitter:
 
     # --- writing -----------------------------------------------------------
 
-    def write(self, out_dir: str | Path, selected: list[int] | None = None) -> list[Path]:
+    def write(
+        self, out_dir: str | Path, selected: list[int] | None = None, keep_fonts: bool = False
+    ) -> list[Path]:
         """Write ``<file name>_chapter<n>.epub`` for each selected section.
 
         ``selected`` holds positions in ``sections``; by default, all chapters.
@@ -317,7 +322,7 @@ class EpubSplitter:
         paths = []
         for number, index in enumerate(sorted(selected), 1):
             path = Path(out_dir) / f"{self.path.stem}_chapter{number}.epub"
-            self._write_one(path, self.sections[index], number)
+            self._write_one(path, self.sections[index], number, keep_fonts)
             paths.append(path)
         return paths
 
@@ -372,7 +377,7 @@ class EpubSplitter:
             found[self._cover] = None
         return list(found)
 
-    def _write_one(self, out_path: Path, section: Section, number: int) -> None:
+    def _write_one(self, out_path: Path, section: Section, number: int, keep_fonts: bool) -> None:
         main = {p.path: _extract(self._docs[p.path], p.start, p.end) for p in section.pieces}
         notes = self._notes_linked_from(main)
         trees = {**main, **notes}
@@ -381,7 +386,15 @@ class EpubSplitter:
             path: etree.tostring(root.getroottree(), xml_declaration=True, encoding="utf-8")
             for path, root in trees.items()
         }
-        resources = self._resources(docs)
+        resources = {path: self._files[path] for path in self._resources(docs)}
+        if not keep_fonts:
+            # Drop the font files and the CSS rules that would point at them.
+            docs = {path: _FONT_FACE.sub(b"", data) for path, data in docs.items()}
+            resources = {
+                path: _FONT_FACE.sub(b"", data) if self._manifest[path][0] == "text/css" else data
+                for path, data in resources.items()
+                if not path.lower().endswith(_FONT_FILES)
+            }
 
         folder = posixpath.dirname(self._opf_path)
 
@@ -455,5 +468,5 @@ class EpubSplitter:
                 zf.writestr(posixpath.join(folder, name), content)
             for path, data in docs.items():
                 zf.writestr(path, data)
-            for path in resources:
-                zf.writestr(path, self._files[path])
+            for path, data in resources.items():
+                zf.writestr(path, data)
