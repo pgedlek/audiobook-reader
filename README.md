@@ -101,6 +101,13 @@ audiobook-reader-web        # serves on http://127.0.0.1:7860
 Then open <http://localhost:7860> in your browser (on WSL2, Windows forwards
 `localhost` into WSL automatically). Synthesis jobs run one at a time.
 
+### Splitting an EPUB into chapters
+
+The **Split EPUB** tab turns `title.epub` into a zip with `title_chapter1.epub`,
+`title_chapter2.epub` and so on. Chapters come from the book's table of contents;
+covers, footnotes and similar pages start unticked. Linked footnotes are copied
+into each chapter that uses them. Copy-protected (DRM) books can't be split.
+
 ## GPU acceleration (NVIDIA / CUDA)
 
 On CPU, Piper's `high` model runs at roughly 4–5× real-time. On an NVIDIA GPU it's

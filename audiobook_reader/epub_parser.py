@@ -100,7 +100,9 @@ def parse_epub(path: str, min_chars: int = 200) -> Book:
 
     chapters: list[Chapter] = []
     index = 0
-    for spine_id, _linear in book.spine:
+    for spine_id, linear in book.spine:
+        if linear == "no":  # side content reached by links, e.g. footnotes
+            continue
         item = book.get_item_with_id(spine_id)
         if item is None or item.get_type() != ebooklib.ITEM_DOCUMENT:
             continue
